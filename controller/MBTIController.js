@@ -1,4 +1,5 @@
 const MBTIModel = require("../models/MBTIModel");
+const alignResponses = require("../utils/alignResponses");
 const MBTIResult = require("../models/MBTIResult");
 const User = require("../models/UserModel");
 
@@ -296,16 +297,17 @@ exports.submitTest = async (req, res) => {
 
     const questions = await MBTIModel.find().sort({ order: 1 });
 
-    if (responses.length !== questions.length) {
-      return res.status(400).json({
-        success: false,
-        message: `All ${questions.length} questions must be answered`,
-      });
+    // Match answers to questions by ID (never by position) and validate them.
+    let aligned;
+    try {
+      aligned = alignResponses(questions, responses, { field: "answer", min: 1, max: 5 });
+    } catch (e) {
+      return res.status(400).json({ success: false, message: e.message });
     }
 
     const scores = { E: 0, I: 0, S: 0, N: 0, T: 0, F: 0, J: 0, P: 0 };
 
-    responses.forEach((response, index) => {
+    aligned.forEach((response, index) => {
       const question = questions[index];
       const { answer } = response;
 
@@ -335,7 +337,7 @@ exports.submitTest = async (req, res) => {
       userId,
       mbtiType,
       scores,
-      responses,
+      responses: aligned,
       status: "claimed",
       completedAt: new Date(),
     });
@@ -391,17 +393,18 @@ exports.submitTestGuest = async (req, res) => {
     // Get all questions to validate and calculate scores
     const questions = await MBTIModel.find().sort({ order: 1 });
 
-    if (responses.length !== questions.length) {
-      return res.status(400).json({
-        success: false,
-        message: `All ${questions.length} questions must be answered`,
-      });
+    // Match answers to questions by ID (never by position) and validate them.
+    let aligned;
+    try {
+      aligned = alignResponses(questions, responses, { field: "answer", min: 1, max: 5 });
+    } catch (e) {
+      return res.status(400).json({ success: false, message: e.message });
     }
 
     // Calculate MBTI scores
     const scores = { E: 0, I: 0, S: 0, N: 0, T: 0, F: 0, J: 0, P: 0 };
 
-    responses.forEach((response, index) => {
+    aligned.forEach((response, index) => {
       const question = questions[index];
       const { answer } = response; // 1-5 scale (1=strongly disagree, 5=strongly agree)
 
@@ -439,7 +442,7 @@ exports.submitTestGuest = async (req, res) => {
       status: "temporary",
       mbtiType,
       scores,
-      responses,
+      responses: aligned,
       completedAt: new Date(),
     });
 

@@ -1,37 +1,16 @@
 const passport = require("passport");
 const GoogleStrategy = require("passport-google-oauth20").Strategy;
 const UserModel = require("../models/UserModel");
-const { sendWelcomeEmailWithCredentials } = require("../utils/emailService");
+const { sendAccountConfirmationEmail } = require("../utils/emailService");
 const crypto = require("crypto");
 
-// Serialize user for session
-passport.serializeUser((user, done) => {
-  done(null, user._id);
-});
-
-// Deserialize user from session
-passport.deserializeUser(async (id, done) => {
-  try {
-    const user = await UserModel.findById(id).select("-password");
-    done(null, user);
-  } catch (error) {
-    done(error, null);
-  }
-});
+// The app uses JWTs, not sessions, so users are never serialized into a session.
+passport.googleEnabled = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 
 if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
-  const getCallbackURL = () => {
-    if (process.env.GOOGLE_CALLBACK_URL) {
-      return process.env.GOOGLE_CALLBACK_URL;
-    }
-    if (process.env.NODE_ENV === 'production' && process.env.PRODUCTION_URL) {
-      return `${process.env.PRODUCTION_URL}/auth/google/callback`;
-    }
-    if (process.env.GOOGLE_REDIRECT_URI && !process.env.GOOGLE_REDIRECT_URI.includes('localhost')) {
-      return process.env.GOOGLE_REDIRECT_URI;
-    }
-    return 'https://euphoria-backend-v2-a2cafrgch8azaabh.centralindia-01.azurewebsites.net/auth/google/callback';
-  };
+  // Must exactly match an Authorized redirect URI in Google Cloud Console.
+  const getCallbackURL = () =>
+    process.env.GOOGLE_CALLBACK_URL || `${(process.env.PRODUCTION_URL || "http://localhost:8080").replace(/\/+$/, "")}/auth/google/callback`;
 
   const callbackURL = getCallbackURL();
   console.log('Google OAuth Callback URL:', callbackURL);
@@ -45,18 +24,31 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
       },
       async (accessToken, refreshToken, profile, done) => {
         try {
+          const email = profile.emails?.[0]?.value?.toLowerCase();
+          if (!email) return done(null, false, { message: "Your Google account has no email address." });
           
           let user = await UserModel.findOne({
             $or: [
               { googleId: profile.id },
               { auth0Id: profile.id }, 
-              { email: profile.emails[0].value },
+              { email },
             ],
           });
 
           if (user) {
-          
             let needsUpdate = false;
+
+            // Matched only by email to an account that never proved it owns that address:
+            // Google just did, so lock out whoever created it (reset its password) and verify it.
+            const matchedByEmailOnly = user.googleId !== profile.id && user.auth0Id !== profile.id;
+            if (matchedByEmailOnly && !user.isEmailVerified) {
+              user.password = crypto.randomBytes(24).toString("hex");
+              needsUpdate = true;
+            }
+            if (!user.isEmailVerified) {
+              user.isEmailVerified = true;
+              needsUpdate = true;
+            }
 
             if (!user.googleId && profile.id) {
               user.googleId = profile.id;
@@ -89,21 +81,19 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
               profile.displayName ||
               profile.name?.givenName + " " + profile.name?.familyName ||
               "Google User",
-            email: profile.emails[0].value,
+            email,
             password: temporaryPassword, // This will be hashed by the pre-save hook
             authProvider: "google",
             isEmailVerified: true, // Google emails are verified
           });
 
           await user.save();
+          // Welcome email without credentials. Google users can set a password later via
+          // "Forgot password" if they want to sign in with email too.
           try {
-            await sendWelcomeEmailWithCredentials(
-              user.email,
-              user.name,
-              temporaryPassword // Send the plain password in email before it was hashed
-            );
+            await sendAccountConfirmationEmail(user.email, user.name);
           } catch (emailError) {
-            console.error("Failed to send welcome email:", emailError);
+            console.error("Failed to send welcome email:", emailError.message);
           }
 
           return done(null, user);

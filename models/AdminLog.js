@@ -10,7 +10,7 @@ const AdminLogSchema = new mongoose.Schema(
     action: {
       type: String,
       required: true,
-      enum: ["LOGIN", "CREATE", "UPDATE", "DELETE", "VIEW"],
+      enum: ["LOGIN", "SIGNUP", "CREATE", "UPDATE", "DELETE", "VIEW"],
     },
     resourceType: {
       type: String,

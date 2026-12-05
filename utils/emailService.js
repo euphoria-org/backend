@@ -1,220 +1,128 @@
 const nodemailer = require("nodemailer");
 const {
   getWelcomeTemplate,
-  getPasswordResetTemplate,
   getVerificationTemplate,
   getAccountConfirmationTemplate,
 } = require("./emailTemplatesProfessional");
 
-const createTransporter = () => {
-  return nodemailer.createTransport({
-    host: process.env.NODEMAIL_HOST,
-    port: process.env.NODEMAIL_PORT,
-    secure: false,
+/*
+  Sends Euphoria's emails over SMTP (Gmail with an app password in production).
+  - Sender: NODEMAIL_FROM if set (e.g. "Euphoria <noreply@euphoria.fonder.tech>"), otherwise
+    "Euphoria" <NODEMAIL_EMAIL>. Gmail only keeps a different From address if it has been added
+    and verified under Gmail > Settings > Accounts > "Send mail as"; otherwise it rewrites it.
+  - If email isn't configured, sending is skipped with a warning instead of failing the request.
+*/
+
+const escapeHtml = (s = "") =>
+  String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+const isConfigured = () => Boolean(process.env.NODEMAIL_EMAIL && process.env.NODEMAIL_APP_PASSWORD);
+
+const fromAddress = () => process.env.NODEMAIL_FROM || `"Euphoria" <${process.env.NODEMAIL_EMAIL}>`;
+
+const frontendUrl = () => (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/+$/, "");
+
+let transporter = null;
+const getTransporter = () => {
+  if (transporter) return transporter;
+  const port = Number(process.env.NODEMAIL_PORT) || 587;
+  transporter = nodemailer.createTransport({
+    host: process.env.NODEMAIL_HOST || "smtp.gmail.com",
+    port,
+    secure: port === 465, // 465 = TLS from the start; 587 = STARTTLS (required below)
+    requireTLS: port !== 465,
     auth: {
       user: process.env.NODEMAIL_EMAIL,
       pass: process.env.NODEMAIL_APP_PASSWORD,
     },
   });
+  return transporter;
 };
 
-exports.sendWelcomeEmailWithCredentials = async (email, name, password) => {
-  try {
-    const transporter = createTransporter();
+const listHeaders = (priority = "normal") => ({
+  ...(priority === "high" ? { "X-Priority": "2", Importance: "High" } : { "X-Priority": "3", Importance: "Normal" }),
+  "List-Unsubscribe": `<mailto:${process.env.NODEMAIL_EMAIL}?subject=unsubscribe>`,
+});
 
-    const mailOptions = {
-      from: `"Euphoria" <${process.env.NODEMAIL_EMAIL}>`,
-      to: email,
-      subject: "Welcome to Euphoria - Account Created Successfully",
-      html: getWelcomeTemplate(name, email, password),
-
-      headers: {
-        "X-Priority": "3",
-        "X-MSMail-Priority": "Normal",
-        Importance: "Normal",
-        "List-Unsubscribe": `<mailto:${process.env.NODEMAIL_EMAIL}?subject=unsubscribe>`,
-      },
-    };
-
-    const result = await transporter.sendMail(mailOptions);
-    return { success: true, messageId: result.messageId };
-  } catch (error) {
-    throw error;
+const send = async (options) => {
+  if (!isConfigured()) {
+    console.warn(`[email] Skipped "${options.subject}": NODEMAIL_EMAIL / NODEMAIL_APP_PASSWORD are not set.`);
+    return { success: false, skipped: true };
   }
+  const result = await getTransporter().sendMail({ from: fromAddress(), ...options });
+  return { success: true, messageId: result.messageId };
 };
 
-exports.sendPasswordResetEmail = async (email, name, resetToken) => {
-  try {
-    const transporter = createTransporter();
+exports.isEmailConfigured = isConfigured;
 
-    const mailOptions = {
-      from: `"Euphoria" <${process.env.NODEMAIL_EMAIL}>`,
-      to: email,
-      subject: "Password Reset Request - Euphoria",
-      html: getPasswordResetTemplate(name, resetToken),
-      headers: {
-        "X-Priority": "2",
-        "X-MSMail-Priority": "High",
-        Importance: "High",
-        "List-Unsubscribe": `<mailto:${process.env.NODEMAIL_EMAIL}?subject=unsubscribe>`,
-      },
-    };
+exports.sendWelcomeEmailWithCredentials = (email, name, password) =>
+  send({
+    to: email,
+    subject: "Welcome to Euphoria - Account Created Successfully",
+    html: getWelcomeTemplate(name, email, password),
+    headers: listHeaders(),
+  });
 
-    const result = await transporter.sendMail(mailOptions);
-    return { success: true, messageId: result.messageId };
-  } catch (error) {
-    throw error;
-  }
+exports.sendVerificationEmail = (email, name, verificationToken) =>
+  send({
+    to: email,
+    subject: "Email Verification Required - Euphoria",
+    html: getVerificationTemplate(name, verificationToken),
+    headers: listHeaders("high"),
+  });
+
+exports.sendAccountConfirmationEmail = (email, name) =>
+  send({
+    to: email,
+    subject: "Welcome to Euphoria - Account Created Successfully!",
+    html: getAccountConfirmationTemplate(name),
+    headers: listHeaders(),
+  });
+
+exports.sendPasswordResetEmail = (email, name, resetToken) => {
+  const resetUrl = `${frontendUrl()}/reset-password?token=${encodeURIComponent(resetToken)}`;
+  return send({
+    to: email,
+    subject: "Reset your Euphoria password",
+    headers: listHeaders("high"),
+    text: `Hi ${name || "there"},\n\nWe received a request to reset your Euphoria password. Open this link to choose a new one (it expires in 1 hour):\n\n${resetUrl}\n\nIf you didn't ask for this, you can ignore this email.\n\nEuphoria`,
+    html: `
+      <div style="font-family: Inter, Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 32px 24px; color: #14232a; background: #f5f7f4;">
+        <div style="background: #ffffff; border: 1px solid #d3ddd9; border-radius: 16px; padding: 32px;">
+          <h1 style="margin: 0 0 12px; font-size: 22px;">Reset your password</h1>
+          <p style="margin: 0 0 16px; color: #5b6b70; line-height: 1.6;">Hi ${escapeHtml(name || "there")}, we received a request to reset the password for your Euphoria account.</p>
+          <p style="margin: 24px 0;">
+            <a href="${resetUrl}" style="background: #14232a; color: #ffffff; padding: 12px 22px; border-radius: 10px; text-decoration: none; display: inline-block; font-weight: 600;">Choose a new password</a>
+          </p>
+          <p style="margin: 0 0 8px; color: #5b6b70; font-size: 14px;">If the button doesn't work, copy this link into your browser:</p>
+          <p style="margin: 0 0 20px; word-break: break-all; font-size: 13px; background: #e4edea; padding: 10px; border-radius: 8px;">${resetUrl}</p>
+          <p style="margin: 0; color: #5b6b70; font-size: 14px;">The link expires in 1 hour. If you didn't ask for this, you can ignore this email.</p>
+        </div>
+        <p style="text-align: center; font-size: 12px; color: #5b6b70; margin-top: 16px;">This is an automated email from Euphoria. Please don't reply.</p>
+      </div>`,
+  });
 };
 
-exports.sendVerificationEmail = async (email, name, verificationToken) => {
-  try {
-    const transporter = createTransporter();
-
-    const mailOptions = {
-      from: `"Euphoria" <${process.env.NODEMAIL_EMAIL}>`,
-      to: email,
-      subject: "Email Verification Required - Euphoria",
-      html: getVerificationTemplate(name, verificationToken),
-      headers: {
-        "X-Priority": "2",
-        "X-MSMail-Priority": "High",
-        Importance: "High",
-        "List-Unsubscribe": `<mailto:${process.env.NODEMAIL_EMAIL}?subject=unsubscribe>`,
-      },
-    };
-
-    const result = await transporter.sendMail(mailOptions);
-    return { success: true, messageId: result.messageId };
-  } catch (error) {
-    throw error;
-  }
-};
-
-exports.sendNotificationEmail = async (
-  email,
-  name,
-  subject,
-  message,
-  buttonText = null,
-  buttonUrl = null
-) => {
-  try {
-    const transporter = createTransporter();
-
-    const content = `
+exports.sendNotificationEmail = (email, name, subject, message, buttonText = null, buttonUrl = null) => {
+  const { getBaseTemplate } = require("./emailTemplates");
+  const safeSubject = escapeHtml(subject);
+  const content = `
       <div class="header">
-          <h1>${subject}</h1>
-          <p>Important update from Euphoria</p>
+          <h1>${safeSubject}</h1>
+          <p>An update from Euphoria</p>
       </div>
-      
       <div class="content">
-          <div class="greeting">Hello ${name}! 👋</div>
-          
-          <div class="message">
-              ${message}
-          </div>
-          
+          <div class="greeting">Hello ${escapeHtml(name)},</div>
+          <div class="message">${escapeHtml(message)}</div>
           ${
-            buttonText && buttonUrl
-              ? `
-          <div class="button-center">
-              <a href="${buttonUrl}" class="button">
-                  ${buttonText}
-              </a>
-          </div>
-          `
+            buttonText && buttonUrl && /^https?:\/\//.test(buttonUrl)
+              ? `<div class="button-center"><a href="${escapeHtml(buttonUrl)}" class="button">${escapeHtml(buttonText)}</a></div>`
               : ""
           }
-      </div>
-    `;
-
-    const { getBaseTemplate } = require("./emailTemplates");
-
-    const mailOptions = {
-      from: `"MBTI Personality App" <${process.env.NODEMAIL_EMAIL}>`,
-      to: email,
-      subject: `${subject} - Euphoria`,
-      html: getBaseTemplate(subject, content, "#3b82f6"),
-    };
-
-    const result = await transporter.sendMail(mailOptions);
-    return { success: true, messageId: result.messageId };
-  } catch (error) {
-    throw error;
-  }
-};
-
-exports.sendPasswordResetEmail = async (email, name, resetToken) => {
-  try {
-    const transporter = createTransporter();
-    const resetUrl = `${process.env.FRONTEND_URL}/reset-password?token=${resetToken}`;
-
-    const mailOptions = {
-      from: `"Euphoria" <${process.env.NODEMAIL_EMAIL}>`,
-      to: email,
-      subject: "Password Reset Request - Euphoria",
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-          <h2 style="color: #333; text-align: center;">Password Reset Request</h2>
-          
-          <p>Dear ${name},</p>
-          
-          <p>We received a request to reset your password for your Euphoria account.</p>
-          
-          <div style="text-align: center; margin: 30px 0;">
-            <a href="${resetUrl}" 
-               style="background-color: #dc3545; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; display: inline-block;">
-              Reset Your Password
-            </a>
-          </div>
-          
-          <p>If the button above doesn't work, copy and paste this link into your browser:</p>
-          <p style="word-break: break-all; background-color: #f8f9fa; padding: 10px; border-radius: 3px;">
-            ${resetUrl}
-          </p>
-          
-          <p style="color: #dc3545;"><strong>Important:</strong> This link will expire in 1 hour for security reasons.</p>
-          
-          <p>If you didn't request a password reset, please ignore this email or contact our support team if you have concerns.</p>
-          
-          <p>Best regards,<br>Euphoria Team</p>
-          
-          <hr style="border: none; border-top: 1px solid #eee; margin: 30px 0;">
-          <p style="font-size: 12px; color: #6c757d; text-align: center;">
-            This is an automated email. Please do not reply to this message.
-          </p>
-        </div>
-      `,
-    };
-
-    const result = await transporter.sendMail(mailOptions);
-    return { success: true, messageId: result.messageId };
-  } catch (error) {
-    throw error;
-  }
-};
-
-exports.sendAccountConfirmationEmail = async (email, name) => {
-  try {
-    const transporter = createTransporter();
-
-    const mailOptions = {
-      from: `"Euphoria" <${process.env.NODEMAIL_EMAIL}>`,
-      to: email,
-      subject: "Welcome to Euphoria - Account Created Successfully!",
-      html: getAccountConfirmationTemplate(name),
-      headers: {
-        "X-Priority": "3",
-        "X-MSMail-Priority": "Normal",
-        Importance: "Normal",
-        "List-Unsubscribe": `<mailto:${process.env.NODEMAIL_EMAIL}?subject=unsubscribe>`,
-      },
-    };
-
-    const result = await transporter.sendMail(mailOptions);
-    return { success: true, messageId: result.messageId };
-  } catch (error) {
-    throw error;
-  }
+      </div>`;
+  return send({
+    to: email,
+    subject: `${subject} - Euphoria`,
+    html: getBaseTemplate(safeSubject, content, "#1e6f6a"),
+  });
 };

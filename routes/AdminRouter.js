@@ -4,9 +4,11 @@ const AdminController = require("../controller/AdminController");
 const { verifyAdmin } = require("../middleware/Auth");
 
 router.post("/login", AdminController.loginAdmin);
-router.post("/signup", AdminController.signupAdmin);
-
+// Only a signed-in admin can create another admin. The first admin is created with
+// `npm run create-admin` on the server.
 router.use(verifyAdmin);
+
+router.post("/signup", AdminController.signupAdmin);
 
 router.get("/profile", AdminController.getAdminProfile);
 

@@ -6,7 +6,7 @@ const jwt = require("jsonwebtoken");
 const generateToken = (adminId) => {
   return jwt.sign(
     { id: adminId },
-    process.env.JWT_SECRET || "your-secret-key",
+    process.env.JWT_SECRET,
     {
       expiresIn: process.env.JWT_EXPIRES_IN || "7d",
     }
@@ -42,7 +42,7 @@ exports.loginAdmin = async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    if (!email || !password) {
+    if (typeof email !== "string" || typeof password !== "string" || !email || !password) {
       return res.status(400).json({
         success: false,
         message: "Email and password are required",
@@ -240,22 +240,26 @@ exports.getDashboardStats = async (req, res) => {
     const PERMAResult = require("../models/PERMAResult");
     const IQModel = require("../models/IQModel");
     const IQResult = require("../models/IQResult");
+    const EQModel = require("../models/EQModel");
+    const EQResult = require("../models/EQResult");
 
     // Get individual question counts
     const mbtiQuestionsCount = await MBTIModel.countDocuments();
     const permaQuestionsCount = await PERMAModel.countDocuments();
     const iqQuestionsCount = await IQModel.countDocuments();
+    const eqQuestionsCount = await EQModel.countDocuments();
 
     // Get total questions across all tests
-    const totalQuestions = mbtiQuestionsCount + permaQuestionsCount + iqQuestionsCount;
+    const totalQuestions = mbtiQuestionsCount + permaQuestionsCount + iqQuestionsCount + eqQuestionsCount;
 
     // Get individual test completions
     const mbtiTestsCount = await MBTIResult.countDocuments();
     const permaTestsCount = await PERMAResult.countDocuments();
     const iqTestsCount = await IQResult.countDocuments();
+    const eqTestsCount = await EQResult.countDocuments();
 
     // Get total test completions across all tests
-    const totalTests = mbtiTestsCount + permaTestsCount + iqTestsCount;
+    const totalTests = mbtiTestsCount + permaTestsCount + iqTestsCount + eqTestsCount;
 
     // Get tests completed today
     const today = new Date();
@@ -269,7 +273,8 @@ exports.getDashboardStats = async (req, res) => {
     const iqTestsToday = await IQResult.countDocuments({
       completedAt: { $gte: today },
     });
-    const testsToday = mbtiTestsToday + permaTestsToday + iqTestsToday;
+    const eqTestsToday = await EQResult.countDocuments({ completedAt: { $gte: today } });
+    const testsToday = mbtiTestsToday + permaTestsToday + iqTestsToday + eqTestsToday;
 
     // Get tests completed this week
     const weekAgo = new Date();
@@ -283,7 +288,13 @@ exports.getDashboardStats = async (req, res) => {
     const iqTestsThisWeek = await IQResult.countDocuments({
       completedAt: { $gte: weekAgo },
     });
-    const testsThisWeek = mbtiTestsThisWeek + permaTestsThisWeek + iqTestsThisWeek;
+    const eqTestsThisWeek = await EQResult.countDocuments({ completedAt: { $gte: weekAgo } });
+    const testsThisWeek = mbtiTestsThisWeek + permaTestsThisWeek + iqTestsThisWeek + eqTestsThisWeek;
+
+    const [eqAverage] = await EQResult.aggregate([
+      { $match: { status: "claimed" } },
+      { $group: { _id: null, avg: { $avg: "$overallScore" }, count: { $sum: 1 } } },
+    ]);
 
     // Get most common MBTI type
     const mbtiTypeDistribution = await MBTIResult.aggregate([
@@ -345,16 +356,19 @@ exports.getDashboardStats = async (req, res) => {
         testsThisWeek,
         mostCommonType: mostCommonMBTIType,
         mostPopularPERMADimension,
+        eqAverage: eqAverage ? { avgScore: Math.round(eqAverage.avg), count: eqAverage.count } : null,
         // Individual counts for each test type
         questionBreakdown: {
           mbti: mbtiQuestionsCount,
           perma: permaQuestionsCount,
           iq: iqQuestionsCount,
+          eq: eqQuestionsCount,
         },
         testBreakdown: {
           mbti: mbtiTestsCount,
           perma: permaTestsCount,
           iq: iqTestsCount,
+          eq: eqTestsCount,
         },
       },
     });

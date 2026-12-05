@@ -1,4 +1,5 @@
 const PERMAModel = require("../models/PERMAModel");
+const alignResponses = require("../utils/alignResponses");
 const PERMAResult = require("../models/PERMAResult");
 const User = require("../models/UserModel");
 
@@ -261,17 +262,18 @@ exports.submitTest = async (req, res) => {
 
     const questions = await PERMAModel.find().sort({ order: 1 });
 
-    if (responses.length !== questions.length) {
-      return res.status(400).json({
-        success: false,
-        message: `All ${questions.length} questions must be answered`,
-      });
+    // Match answers to questions by ID (never by position) and validate them.
+    let aligned;
+    try {
+      aligned = alignResponses(questions, responses, { field: "answer", min: 0, max: 10 });
+    } catch (e) {
+      return res.status(400).json({ success: false, message: e.message });
     }
 
     const scores = { P: 0, E: 0, R: 0, M: 0, A: 0 };
     const dimensionCounts = { P: 0, E: 0, R: 0, M: 0, A: 0 };
 
-    responses.forEach((response, index) => {
+    aligned.forEach((response, index) => {
       const question = questions[index];
       const { answer } = response;
 
@@ -321,7 +323,7 @@ exports.submitTest = async (req, res) => {
       totalScore,
       averageScore,
       wellbeingLevel,
-      responses,
+      responses: aligned,
       status: "claimed",
       completedAt: new Date(),
     });
@@ -377,17 +379,18 @@ exports.submitTestGuest = async (req, res) => {
 
     const questions = await PERMAModel.find().sort({ order: 1 });
 
-    if (responses.length !== questions.length) {
-      return res.status(400).json({
-        success: false,
-        message: `All ${questions.length} questions must be answered`,
-      });
+    // Match answers to questions by ID (never by position) and validate them.
+    let aligned;
+    try {
+      aligned = alignResponses(questions, responses, { field: "answer", min: 0, max: 10 });
+    } catch (e) {
+      return res.status(400).json({ success: false, message: e.message });
     }
 
     const scores = { P: 0, E: 0, R: 0, M: 0, A: 0 };
     const dimensionCounts = { P: 0, E: 0, R: 0, M: 0, A: 0 };
 
-    responses.forEach((response, index) => {
+    aligned.forEach((response, index) => {
       const question = questions[index];
       const { answer } = response;
 
@@ -436,7 +439,7 @@ exports.submitTestGuest = async (req, res) => {
       totalScore,
       averageScore,
       wellbeingLevel,
-      responses,
+      responses: aligned,
       completedAt: new Date(),
     });
 

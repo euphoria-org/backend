@@ -4,10 +4,14 @@ const PERMAResult = require("../models/PERMAResult");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
-const {
-  sendPasswordResetEmail,
-  sendAccountConfirmationEmail,
-} = require("../utils/emailService");
+const { sendPasswordResetEmail } = require("../utils/emailService");
+const { hashToken, issueVerification, canResend } = require("../utils/emailVerification");
+
+// Same rule as the frontend: at least 8 characters with a letter and a number.
+const passwordProblem = (pw) =>
+  typeof pw !== "string" || pw.length < 8 || !/[A-Za-z]/.test(pw) || !/\d/.test(pw)
+    ? "Password must be at least 8 characters and include a letter and a number"
+    : null;
 
 const generateToken = (userId) => {
   return jwt.sign({ id: userId }, process.env.JWT_SECRET, {
@@ -33,11 +37,8 @@ exports.signup = async (req, res) => {
       });
     }
 
-    if (password.length < 6) {
-      return res.status(400).json({
-        success: false,
-        message: "Password must be at least 6 characters long",
-      });
+    if (passwordProblem(password)) {
+      return res.status(400).json({ success: false, message: passwordProblem(password) });
     }
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(email)) {
@@ -62,19 +63,20 @@ exports.signup = async (req, res) => {
 
     await user.save();
     const token = generateToken(user._id);
+
+    // Send a link to confirm the email address belongs to them.
+    const mail = await issueVerification(user);
+
     const userResponse = { ...user.toObject() };
     delete userResponse.password;
-
-    try {
-      await sendAccountConfirmationEmail(email, name);
-    } catch (emailError) {
-      console.error("Failed to send confirmation email:", emailError);
-    }
+    delete userResponse.emailVerificationToken;
 
     res.status(201).json({
       success: true,
-      message:
-        "User registered successfully. A confirmation email has been sent to your email address.",
+      verificationEmailSent: mail.sent,
+      message: mail.sent
+        ? "Account created. Check your email to verify your address."
+        : "Account created.",
       data: {
         user: userResponse,
         token,
@@ -93,7 +95,7 @@ exports.signup = async (req, res) => {
 exports.login = async (req, res) => {
   try {
     const { email, password } = req.body;
-    if (!email || !password) {
+    if (typeof email !== "string" || typeof password !== "string" || !email || !password) {
       return res.status(400).json({
         success: false,
         message: "Email and password are required",
@@ -203,15 +205,23 @@ exports.updateProfile = async (req, res) => {
         message: "Email is already taken",
       });
     }
-    const updatedUser = await UserModel.findByIdAndUpdate(
-      userId,
-      { name, email },
-      { new: true, runValidators: true }
-    ).select("-password");
+    const user = await UserModel.findById(userId);
+    const emailChanged = user.email !== email;
+    user.name = name;
+    if (emailChanged) {
+      // A new address must be verified again before it is trusted.
+      user.email = email;
+      user.isEmailVerified = false;
+    }
+    await user.save();
+    if (emailChanged) await issueVerification(user);
 
+    const updatedUser = await UserModel.findById(userId).select("-password");
     res.status(200).json({
       success: true,
-      message: "Profile updated successfully",
+      message: emailChanged
+        ? "Profile updated. Check your new email address for a verification link."
+        : "Profile updated successfully",
       data: updatedUser,
     });
   } catch (error) {
@@ -243,11 +253,8 @@ exports.updatePassword = async (req, res) => {
       });
     }
 
-    if (newPassword.length < 6) {
-      return res.status(400).json({
-        success: false,
-        message: "New password must be at least 6 characters long",
-      });
+    if (passwordProblem(newPassword)) {
+      return res.status(400).json({ success: false, message: passwordProblem(newPassword) });
     }
     const user = await UserModel.findById(userId);
     if (!user) {
@@ -322,23 +329,21 @@ exports.forgotPassword = async (req, res) => {
 
     const resetToken = crypto.randomBytes(32).toString("hex");
     const resetTokenExpiry = Date.now() + 3600000; // 1 hour
-    user.passwordResetToken = resetToken;
+    user.passwordResetToken = hashToken(resetToken); // only the hash is stored
     user.passwordResetExpires = resetTokenExpiry;
     await user.save();
 
     try {
       await sendPasswordResetEmail(user.email, user.name, resetToken);
-      res.status(200).json({
-        success: true,
-        message: "Password reset email sent successfully",
-      });
     } catch (emailError) {
-      console.error("Failed to send reset email:", emailError);
-      res.status(500).json({
-        success: false,
-        message: "Failed to send reset email. Please try again.",
-      });
+      console.error("Failed to send reset email:", emailError.message);
     }
+    // Same response whether or not the account exists or the email sent, so this
+    // endpoint can't be used to discover which emails are registered.
+    res.status(200).json({
+      success: true,
+      message: "If the email exists, a reset link has been sent",
+    });
   } catch (error) {
     console.error("Forgot password error:", error);
     res.status(500).json({
@@ -368,15 +373,12 @@ exports.resetPassword = async (req, res) => {
       });
     }
 
-    if (newPassword.length < 6) {
-      return res.status(400).json({
-        success: false,
-        message: "Password must be at least 6 characters long",
-      });
+    if (passwordProblem(newPassword)) {
+      return res.status(400).json({ success: false, message: passwordProblem(newPassword) });
     }
 
     const user = await UserModel.findOne({
-      passwordResetToken: token,
+      passwordResetToken: hashToken(String(token)),
       passwordResetExpires: { $gt: Date.now() },
     });
 
@@ -474,5 +476,56 @@ exports.getUserPERMAResults = async (req, res) => {
       message: "Internal server error",
       error: error.message,
     });
+  }
+};
+
+// POST /api/user/verify-email  { token }  (public: the link works even when signed out)
+exports.verifyEmail = async (req, res) => {
+  try {
+    const token = typeof req.body?.token === "string" ? req.body.token.trim() : "";
+    if (!/^[a-f0-9]{64}$/.test(token)) {
+      return res.status(400).json({ success: false, code: "invalid", message: "This verification link isn't valid." });
+    }
+    const user = await UserModel.findOne({ emailVerificationToken: hashToken(token) }).select("+emailVerificationToken");
+    if (!user) {
+      return res.status(400).json({
+        success: false,
+        code: "invalid",
+        message: "This verification link isn't valid or has already been used.",
+      });
+    }
+    if (!user.emailVerificationExpires || user.emailVerificationExpires < new Date()) {
+      return res.status(400).json({ success: false, code: "expired", message: "This verification link has expired." });
+    }
+    user.isEmailVerified = true;
+    user.emailVerificationToken = undefined;
+    user.emailVerificationExpires = undefined;
+    await user.save();
+    res.status(200).json({ success: true, message: "Email verified", data: { email: user.email } });
+  } catch (error) {
+    console.error("Verify email error:", error);
+    res.status(500).json({ success: false, message: "Couldn't verify your email. Try again." });
+  }
+};
+
+// POST /api/user/resend-verification  (signed in)
+exports.resendVerification = async (req, res) => {
+  try {
+    const user = await UserModel.findById(req.user._id);
+    if (!user) return res.status(404).json({ success: false, message: "Account not found." });
+    if (user.isEmailVerified) {
+      return res.status(200).json({ success: true, alreadyVerified: true, message: "Your email is already verified." });
+    }
+    if (!canResend(user)) {
+      return res.status(429).json({ success: false, message: "We just sent a link. Wait a minute before asking for another." });
+    }
+    const mail = await issueVerification(user);
+    if (!mail.sent) {
+      return res.status(503).json({ success: false, message: "We couldn't send the email right now. Try again later." });
+    }
+    res.status(200).json({ success: true, message: `We sent a new link to ${user.email}.` });
+  } catch (error) {
+    console.error("Resend verification error:", error);
+    res.status(500).json({ success: false, message: "Couldn't send a new link. Try again." });
   }
 };

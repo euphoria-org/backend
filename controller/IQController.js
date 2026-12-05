@@ -1,4 +1,5 @@
 const IQModel = require("../models/IQModel");
+const alignResponses = require("../utils/alignResponses");
 const IQResult = require("../models/IQResult");
 const User = require("../models/UserModel");
 
@@ -308,11 +309,12 @@ exports.submitTest = async (req, res) => {
 
     const questions = await IQModel.find().sort({ order: 1 });
 
-    if (responses.length !== questions.length) {
-      return res.status(400).json({
-        success: false,
-        message: `All ${questions.length} questions must be answered`,
-      });
+    // Match answers to questions by ID (never by position) and validate them.
+    let aligned;
+    try {
+      aligned = alignResponses(questions, responses, { field: "selectedAnswer", min: 0, max: (q) => q.options.length - 1, allowMissing: true });
+    } catch (e) {
+      return res.status(400).json({ success: false, message: e.message });
     }
 
     let totalCorrect = 0;
@@ -339,7 +341,7 @@ exports.submitTest = async (req, res) => {
       "Spatial Reasoning": 0,
     };
 
-    const detailedResponses = responses.map((response, index) => {
+    const detailedResponses = aligned.map((response, index) => {
       const question = questions[index];
       const { selectedAnswer } = response;
       
@@ -371,7 +373,9 @@ exports.submitTest = async (req, res) => {
       }
     });
 
-    const percentCorrect = (totalCorrect / questions.length) * 100;
+    // Weighted by points (hard questions are worth more).
+    const maxPoints = questions.reduce((sum, q) => sum + (q.points || 1), 0);
+    const percentCorrect = maxPoints ? (rawScore / maxPoints) * 100 : 0;
     const iqScore = calculateIQScore(percentCorrect, rawScore, questions.length);
     const iqLevel = getIQLevel(iqScore);
     const percentile = calculatePercentile(iqScore);
@@ -443,11 +447,12 @@ exports.submitTestGuest = async (req, res) => {
 
     const questions = await IQModel.find().sort({ order: 1 });
 
-    if (responses.length !== questions.length) {
-      return res.status(400).json({
-        success: false,
-        message: `All ${questions.length} questions must be answered`,
-      });
+    // Match answers to questions by ID (never by position) and validate them.
+    let aligned;
+    try {
+      aligned = alignResponses(questions, responses, { field: "selectedAnswer", min: 0, max: (q) => q.options.length - 1, allowMissing: true });
+    } catch (e) {
+      return res.status(400).json({ success: false, message: e.message });
     }
 
     let totalCorrect = 0;
@@ -474,7 +479,7 @@ exports.submitTestGuest = async (req, res) => {
       "Spatial Reasoning": 0,
     };
 
-    const detailedResponses = responses.map((response, index) => {
+    const detailedResponses = aligned.map((response, index) => {
       const question = questions[index];
       const { selectedAnswer } = response;
       
@@ -506,7 +511,9 @@ exports.submitTestGuest = async (req, res) => {
       }
     });
 
-    const percentCorrect = (totalCorrect / questions.length) * 100;
+    // Weighted by points (hard questions are worth more).
+    const maxPoints = questions.reduce((sum, q) => sum + (q.points || 1), 0);
+    const percentCorrect = maxPoints ? (rawScore / maxPoints) * 100 : 0;
     const iqScore = calculateIQScore(percentCorrect, rawScore, questions.length);
     const iqLevel = getIQLevel(iqScore);
     const percentile = calculatePercentile(iqScore);
@@ -840,47 +847,43 @@ exports.getAnalytics = async (req, res) => {
 };
 
 // Helper function to calculate IQ score from performance
-function calculateIQScore(percentCorrect, rawScore, totalQuestions) {
-  
-  const zScore = (percentCorrect - 50) / 20; // Simplified normalization
-
-  let iqScore = Math.round(100 + (zScore * 15));
-
-  iqScore = Math.max(40, Math.min(160, iqScore));
-  
-  return iqScore;
+/*
+  Online estimate on the familiar IQ scale (mean 100, SD 15). Weighted percent correct is
+  mapped linearly so 50% -> 100, 100% -> 145 (+3 SD) and 0% -> 55 (-3 SD).
+*/
+function calculateIQScore(percentCorrect) {
+  const z = (Math.max(0, Math.min(100, percentCorrect)) - 50) / (50 / 3);
+  return Math.round(100 + z * 15);
 }
 
 function getIQLevel(iqScore) {
-  if (iqScore >= 145) return "Genius";
   if (iqScore >= 130) return "Very Superior";
-  if (iqScore >= 115) return "Superior";
-  if (iqScore >= 85) return "Average";
-  if (iqScore >= 70) return "Below Average";
+  if (iqScore >= 120) return "Superior";
+  if (iqScore >= 110) return "Above Average";
+  if (iqScore >= 90) return "Average";
   return "Below Average";
 }
 
+// Share of people expected to score below this IQ, from the normal distribution.
 function calculatePercentile(iqScore) {
-
-  if (iqScore >= 145) return 99.9;
-  if (iqScore >= 130) return 98;
-  if (iqScore >= 120) return 91;
-  if (iqScore >= 110) return 75;
-  if (iqScore >= 100) return 50;
-  if (iqScore >= 90) return 25;
-  if (iqScore >= 80) return 9;
-  return 2;
+  const z = (iqScore - 100) / 15;
+  // Abramowitz-Stegun approximation of the normal CDF.
+  const t = 1 / (1 + 0.2316419 * Math.abs(z));
+  const d = 0.3989423 * Math.exp((-z * z) / 2);
+  const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+  const cdf = z >= 0 ? 1 - p : p;
+  return Math.max(1, Math.min(99, Math.round(cdf * 100)));
 }
 
 function getIQDescription(level) {
   const descriptions = {
-    "Genius": "Exceptional intelligence! You're in the top 0.1% of the population.",
-    "Very Superior": "Very high intelligence. You demonstrate outstanding cognitive abilities.",
-    "Superior": "Above average intelligence. You have strong problem-solving and analytical skills.",
-    "Average": "Average intelligence. You have solid cognitive abilities typical of most people.",
-    "Below Average": "Your score suggests room for improvement in various cognitive areas.",
+    "Very Superior": "A very high score on this test. You worked through the reasoning problems with real speed and accuracy.",
+    Superior: "A high score. You showed strong logical, pattern and problem-solving skills.",
+    "Above Average": "An above-average score. You handled most question types well.",
+    Average: "An average score, in the range where most people fall.",
+    "Below Average": "A lower score this time. Sleep, stress and familiarity with puzzles all affect results, so try again when you're rested.",
+    Genius: "A very high score on this test.",
   };
-
   return descriptions[level] || "IQ assessment complete.";
 }
 

@@ -47,6 +47,23 @@ const userSchema = new mongoose.Schema({
       ref: "PERMAResult",
     },
   ],
+  eqResults: [
+    {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "EQResult",
+    },
+  ],
+  // Email verification: only a SHA-256 hash of the emailed token is stored.
+  emailVerificationToken: {
+    type: String,
+    select: false,
+  },
+  emailVerificationExpires: {
+    type: Date,
+  },
+  emailVerificationSentAt: {
+    type: Date,
+  },
   passwordResetToken: {
     type: String,
   },

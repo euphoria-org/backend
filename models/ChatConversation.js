@@ -26,6 +26,12 @@ const chatConversationSchema = new mongoose.Schema(
       default: null,
       index: true,
     },
+    // Guests have no account, so a random key proves the conversation is theirs.
+    guestKey: {
+      type: String,
+      default: null,
+      select: false,
+    },
     title: {
       type: String,
       required: true,
