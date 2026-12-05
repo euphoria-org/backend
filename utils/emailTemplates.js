@@ -1,492 +1,205 @@
-exports.getBaseTemplate = (title, content, primaryColor = "#007bff") => {
+/*
+  Euphoria's emails: one shared layout in the site's Calm Clarity colours.
+  Table-based with inline styles so it renders the same in Gmail, Outlook and Apple Mail.
+  Every builder returns { subject, html, text } — the plain-text part helps deliverability.
+*/
+
+const C = {
+  ink: "#14232A",
+  teal: "#1E6F6A",
+  sage: "#8DB596",
+  paper: "#F5F7F4",
+  mist: "#E4EDEA",
+  line: "#D3DDD9",
+  muted: "#5B6B70",
+  night: "#0B1416",
+  marigold: "#E9A23B",
+  indigo: "#3D5A98",
+  rose: "#C9667A",
+};
+const FONT = "'Inter', -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+
+const esc = (s = "") =>
+  String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+// Images and footer links always point at the public site, even when the app runs locally.
+const siteUrl = () => (process.env.PUBLIC_SITE_URL || process.env.FRONTEND_URL || "https://euphoria.fonder.tech").replace(/\/+$/, "");
+const assetUrl = () => {
+  const s = siteUrl();
+  return /localhost|127\.0\.0\.1/.test(s) ? "https://euphoria.fonder.tech" : s;
+};
+const appUrl = () => (process.env.FRONTEND_URL || "https://euphoria.fonder.tech").replace(/\/+$/, "");
+
+const firstName = (name) => esc(String(name || "").trim().split(/\s+/)[0] || "there");
+
+const button = (href, label) => `
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:28px 0 8px">
+    <tr><td align="center" bgcolor="${C.ink}" style="border-radius:12px">
+      <!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" href="${esc(href)}" style="height:50px;v-text-anchor:middle;width:260px" arcsize="22%" fillcolor="${C.ink}" stroke="f"><center style="color:#ffffff;font-family:Arial,sans-serif;font-size:16px;font-weight:600">${esc(label)}</center></v:roundrect><![endif]-->
+      <!--[if !mso]><!-- --><a href="${esc(href)}" target="_blank" style="display:inline-block;padding:15px 28px;font-family:${FONT};font-size:16px;font-weight:600;line-height:20px;color:#ffffff;text-decoration:none;border-radius:12px;background:${C.ink}">${esc(label)} &rarr;</a><!--<![endif]-->
+    </td></tr>
+  </table>`;
+
+const linkFallback = (href) => `
+  <p style="margin:22px 0 6px;font-size:13px;line-height:20px;color:${C.muted}">If the button doesn't work, copy this link into your browser:</p>
+  <p style="margin:0;padding:12px 14px;background:${C.paper};border:1px solid ${C.line};border-radius:10px;font-family:Menlo,Consolas,monospace;font-size:12px;line-height:18px;color:${C.ink};word-break:break-all">${esc(href)}</p>`;
+
+const note = (text, tone = "teal") => {
+  const bar = { teal: C.teal, marigold: C.marigold, rose: C.rose }[tone] || C.teal;
   return `
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>${title}</title>
-        <style>
-            @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
-            
-            * {
-                margin: 0;
-                padding: 0;
-                box-sizing: border-box;
-            }
-            
-            body {
-                font-family: 'Inter', Arial, sans-serif;
-                line-height: 1.6;
-                background-color: #f8fafc;
-                color: #334155;
-            }
-            
-            .email-container {
-                max-width: 600px;
-                margin: 0 auto;
-                background-color: #ffffff;
-                box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
-                border-radius: 16px;
-                overflow: hidden;
-            }
-            
-            .header {
-                background: linear-gradient(135deg, ${primaryColor} 0%, #4f46e5 100%);
-                color: white;
-                padding: 40px 30px;
-                text-align: center;
-            }
-            
-            .header h1 {
-                font-size: 28px;
-                font-weight: 700;
-                margin: 0;
-                text-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-            }
-            
-            .header p {
-                font-size: 16px;
-                margin-top: 8px;
-                opacity: 0.9;
-                font-weight: 300;
-            }
-            
-            .content {
-                padding: 40px 30px;
-            }
-            
-            .greeting {
-                font-size: 18px;
-                font-weight: 600;
-                color: #1e293b;
-                margin-bottom: 20px;
-            }
-            
-            .message {
-                font-size: 16px;
-                line-height: 1.7;
-                color: #475569;
-                margin-bottom: 30px;
-            }
-            
-            .info-box {
-                background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%);
-                border-left: 4px solid ${primaryColor};
-                padding: 20px;
-                border-radius: 8px;
-                margin: 25px 0;
-            }
-            
-            .info-box h3 {
-                color: #1e293b;
-                font-size: 16px;
-                font-weight: 600;
-                margin-bottom: 12px;
-            }
-            
-            .credentials {
-                background-color: #f8fafc;
-                border: 2px solid #e2e8f0;
-                border-radius: 12px;
-                padding: 20px;
-                margin: 20px 0;
-            }
-            
-            .credential-item {
-                display: flex;
-                justify-content: space-between;
-                align-items: center;
-                padding: 12px 0;
-                border-bottom: 1px solid #e2e8f0;
-            }
-            
-            .credential-item:last-child {
-                border-bottom: none;
-            }
-            
-            .credential-label {
-                font-weight: 600;
-                color: #374151;
-                font-size: 14px;
-            }
-            
-            .credential-value {
-                font-family: 'Courier New', monospace;
-                background-color: #fff;
-                padding: 8px 12px;
-                border-radius: 6px;
-                border: 1px solid #d1d5db;
-                font-size: 14px;
-                color: #1f2937;
-                word-break: break-all;
-            }
-            
-            .button {
-                display: inline-block;
-                background: linear-gradient(135deg, ${primaryColor} 0%, #4f46e5 100%);
-                color: white;
-                padding: 16px 32px;
-                text-decoration: none;
-                border-radius: 12px;
-                font-weight: 600;
-                font-size: 16px;
-                text-align: center;
-                box-shadow: 0 4px 15px rgba(79, 70, 229, 0.3);
-                transition: all 0.3s ease;
-                margin: 20px 0;
-            }
-            
-            .button:hover {
-                transform: translateY(-2px);
-                box-shadow: 0 6px 20px rgba(79, 70, 229, 0.4);
-            }
-            
-            .button-center {
-                text-align: center;
-                margin: 30px 0;
-            }
-            
-            .warning {
-                background: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%);
-                border-left: 4px solid #f59e0b;
-                padding: 16px;
-                border-radius: 8px;
-                margin: 20px 0;
-            }
-            
-            .warning-icon {
-                color: #d97706;
-                font-weight: bold;
-                margin-right: 8px;
-            }
-            
-            .warning-text {
-                color: #92400e;
-                font-weight: 500;
-                font-size: 14px;
-            }
-            
-            .features {
-                margin: 25px 0;
-            }
-            
-            .feature-item {
-                display: flex;
-                align-items: center;
-                margin: 12px 0;
-                padding: 8px 0;
-            }
-            
-            .feature-icon {
-                width: 24px;
-                height: 24px;
-                background-color: ${primaryColor};
-                border-radius: 50%;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                margin-right: 12px;
-                color: white;
-                font-size: 12px;
-                font-weight: bold;
-            }
-            
-            .footer {
-                background-color: #f8fafc;
-                padding: 30px;
-                text-align: center;
-                border-top: 1px solid #e2e8f0;
-            }
-            
-            .footer-content {
-                color: #64748b;
-                font-size: 14px;
-                line-height: 1.6;
-            }
-            
-            .footer-links {
-                margin-top: 20px;
-            }
-            
-            .footer-link {
-                color: ${primaryColor};
-                text-decoration: none;
-                margin: 0 10px;
-                font-weight: 500;
-            }
-            
-            .social-icons {
-                margin-top: 20px;
-            }
-            
-            .social-icon {
-                display: inline-block;
-                width: 40px;
-                height: 40px;
-                background-color: ${primaryColor};
-                border-radius: 50%;
-                margin: 0 8px;
-                text-decoration: none;
-                color: white;
-                font-weight: bold;
-                line-height: 40px;
-            }
-            
-            @media (max-width: 600px) {
-                .email-container {
-                    margin: 0;
-                    border-radius: 0;
-                }
-                
-                .header, .content, .footer {
-                    padding: 20px 15px;
-                }
-                
-                .credential-item {
-                    flex-direction: column;
-                    align-items: flex-start;
-                    gap: 8px;
-                }
-                
-                .credential-value {
-                    width: 100%;
-                }
-            }
-        </style>
-    </head>
-    <body>
-        <div style="padding: 20px 10px; background-color: #f8fafc; min-height: 100vh;">
-            <div class="email-container">
-                ${content}
-                <div class="footer">
-                    <div class="footer-content">
-                        <p><strong>MBTI Personality Test Platform</strong></p>
-                        <p>Discover your personality type and unlock your potential</p>
-                        <div class="footer-links">
-                            <a href="#" class="footer-link">Privacy Policy</a>
-                            <a href="#" class="footer-link">Terms of Service</a>
-                            <a href="#" class="footer-link">Contact Support</a>
-                        </div>
-                        <p style="margin-top: 15px; font-size: 12px; color: #94a3b8;">
-                            This is an automated email. Please do not reply to this message.<br>
-                            If you have questions, contact our support team.
-                        </p>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </body>
-    </html>
-  `;
-};
-exports.getWelcomeTemplate = (name, email, password) => {
-  const content = `
-    <div class="header">
-        <h1>🎉 Welcome to Euphoria!</h1>
-        <p>Your journey to self-discovery begins here</p>
-    </div>
-    
-    <div class="content">
-        <div class="greeting">Hello ${name}! 👋</div>
-        
-        <div class="message">
-            Thank you for joining Euphoria! We're excited to have you on board. Your account has been successfully created using Google authentication.
-        </div>
-        
-        <div class="info-box">
-            <h3>🔐 Your Account Credentials</h3>
-            <p>For your convenience, we've also created manual login credentials that you can use as an alternative to Google Sign-In:</p>
-        </div>
-        
-        <div class="credentials">
-            <div class="credential-item">
-                <span class="credential-label">📧 Email Address:</span>
-                <span class="credential-value">${email}</span>
-            </div>
-            <div class="credential-item">
-                <span class="credential-label">🔑 Temporary Password:</span>
-                <span class="credential-value">${password}</span>
-            </div>
-        </div>
-        
-        <div class="warning">
-            <span class="warning-icon">⚠️</span>
-            <span class="warning-text">
-                <strong>Important Security Notice:</strong> For your account security, we strongly recommend changing this temporary password after your first login using manual credentials.
-            </span>
-        </div>
-        
-        <div class="features">
-            <h3 style="margin-bottom: 15px; color: #1e293b;">🚀 What you can do now:</h3>
-            <div class="feature-item">
-                <div class="feature-icon">✓</div>
-                <span>Sign in using your Google account (recommended)</span>
-            </div>
-            <div class="feature-item">
-                <div class="feature-icon">✓</div>
-                <span>Use email and password for manual login</span>
-            </div>
-            <div class="feature-item">
-                <div class="feature-icon">✓</div>
-                <span>Take comprehensive MBTI personality tests</span>
-            </div>
-            <div class="feature-item">
-                <div class="feature-icon">✓</div>
-                <span>View detailed personality analysis and insights</span>
-            </div>
-            <div class="feature-item">
-                <div class="feature-icon">✓</div>
-                <span>Track your personality development journey</span>
-            </div>
-        </div>
-        
-        <div class="button-center">
-            <a href="${
-              process.env.FRONTEND_URL || "http://localhost:5173"
-            }/login" class="button">
-                🚀 Start Your Journey
-            </a>
-        </div>
-        
-        <div style="margin-top: 30px; padding: 20px; background-color: #f1f5f9; border-radius: 8px;">
-            <h4 style="color: #374151; margin-bottom: 10px;">💡 Getting Started Tips:</h4>
-            <ul style="color: #4b5563; font-size: 14px; line-height: 1.6;">
-                <li>Complete your profile for personalized insights</li>
-                <li>Take your time with the MBTI test for accurate results</li>
-                <li>Explore different personality dimensions</li>
-                <li>Join our community for discussions and growth</li>
-            </ul>
-        </div>
-    </div>
-  `;
-
-  return exports.getBaseTemplate("Welcome to Euphoria", content, "#10b981");
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 0">
+    <tr><td style="border-left:3px solid ${bar};background:${C.paper};border-radius:0 10px 10px 0;padding:12px 16px;font-size:14px;line-height:22px;color:${C.muted}">${text}</td></tr>
+  </table>`;
 };
 
-exports.getPasswordResetTemplate = (name, resetToken) => {
-  const resetUrl = `${
-    process.env.FRONTEND_URL || "http://localhost:5173"
-  }/reset-password?token=${resetToken}`;
-
-  const content = `
-    <div class="header">
-        <h1>🔐 Password Reset Request</h1>
-        <p>Secure your account with a new password</p>
-    </div>
-    
-    <div class="content">
-        <div class="greeting">Hello ${name}! 👋</div>
-        
-        <div class="message">
-            We received a request to reset your password for your Euphoria account. If you made this request, click the button below to create a new password.
-        </div>
-        
-        <div class="button-center">
-            <a href="${resetUrl}" class="button">
-                🔑 Reset Your Password
-            </a>
-        </div>
-        
-        <div class="info-box">
-            <h3>🛡️ Security Information</h3>
-            <div style="font-size: 14px; line-height: 1.6;">
-                <p><strong>Reset Link Expires:</strong> 1 hour from now</p>
-                <p><strong>Request Time:</strong> ${new Date().toLocaleString()}</p>
-                <p><strong>IP Address:</strong> Protected for your privacy</p>
-            </div>
-        </div>
-        
-        <div style="margin: 25px 0; padding: 15px; background-color: #f8fafc; border-radius: 8px; border-left: 4px solid #6366f1;">
-            <p style="font-size: 14px; color: #475569; margin: 0;">
-                <strong>Alternative method:</strong> If the button doesn't work, copy and paste this link into your browser:
-            </p>
-            <div style="margin-top: 10px; padding: 10px; background-color: #fff; border-radius: 6px; border: 1px solid #e2e8f0; word-break: break-all; font-family: monospace; font-size: 12px; color: #374151;">
-                ${resetUrl}
-            </div>
-        </div>
-        
-        <div class="warning">
-            <span class="warning-icon">⚠️</span>
-            <span class="warning-text">
-                <strong>Didn't request this?</strong> If you didn't request a password reset, please ignore this email or contact our support team if you have security concerns.
-            </span>
-        </div>
-        
-        <div style="margin-top: 25px; padding: 15px; background-color: #ecfdf5; border-radius: 8px; border-left: 4px solid #10b981;">
-            <h4 style="color: #065f46; margin-bottom: 8px; font-size: 14px;">🔒 Password Security Tips:</h4>
-            <ul style="color: #047857; font-size: 13px; line-height: 1.5; margin: 0; padding-left: 15px;">
-                <li>Use at least 8 characters with mixed case letters</li>
-                <li>Include numbers and special characters</li>
-                <li>Avoid common words or personal information</li>
-                <li>Don't reuse passwords from other accounts</li>
-            </ul>
-        </div>
-    </div>
-  `;
-
-  return exports.getBaseTemplate(
-    "Password Reset - Euphoria",
-    content,
-    "#ef4444"
-  );
+// The four tests as a compact row (used in welcome emails).
+const testRow = () => {
+  const tests = [
+    ["Personality", "MBTI", C.teal, "/test"],
+    ["Wellbeing", "PERMA", C.marigold, "/perma-test"],
+    ["Reasoning", "IQ", C.indigo, "/iq-test"],
+    ["Emotional intelligence", "EQ", C.rose, "/eq-test"],
+  ];
+  const cell = ([label, short, color, path]) => `
+    <td width="50%" valign="top" style="padding:6px">
+      <a href="${appUrl()}${path}" target="_blank" style="display:block;text-decoration:none;border:1px solid ${C.line};border-radius:12px;padding:14px 16px;background:#ffffff">
+        <span style="display:inline-block;width:10px;height:10px;border-radius:5px;background:${color};margin-right:8px;vertical-align:middle"></span>
+        <span style="font-size:13px;font-weight:600;color:${C.ink};vertical-align:middle">${short}</span>
+        <span style="display:block;margin-top:4px;font-size:13px;color:${C.muted}">${label}</span>
+      </a>
+    </td>`;
+  return `
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:22px -6px 0">
+    <tr>${cell(tests[0])}${cell(tests[1])}</tr>
+    <tr>${cell(tests[2])}${cell(tests[3])}</tr>
+  </table>`;
 };
 
-exports.getVerificationTemplate = (name, verificationToken) => {
-  const verificationUrl = `${
-    process.env.FRONTEND_URL || "http://localhost:5173"
-  }/verify-email?token=${verificationToken}`;
+/* The shared frame: preheader, logo, white card, footer. */
+const layout = ({ preheader, title, body, accent = C.teal }) => `<!DOCTYPE html>
+<html lang="en" xmlns:v="urn:schemas-microsoft-com:vml">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="x-apple-disable-message-reformatting" />
+  <meta name="color-scheme" content="light only" />
+  <meta name="supported-color-schemes" content="light" />
+  <title>${esc(title)}</title>
+  <style>
+    body { margin:0; padding:0; background:${C.paper}; }
+    a { color:${C.teal}; }
+    @media (max-width: 620px) {
+      .card { padding:28px 22px !important; border-radius:16px !important; }
+      .h1 { font-size:24px !important; line-height:30px !important; }
+      .wrap { padding:20px 12px !important; }
+    }
+  </style>
+</head>
+<body style="margin:0;padding:0;background:${C.paper};-webkit-font-smoothing:antialiased">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all">${esc(preheader)}&#8203;&nbsp;&#8203;&nbsp;&#8203;&nbsp;&#8203;&nbsp;&#8203;&nbsp;&#8203;&nbsp;&#8203;&nbsp;</div>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${C.paper}">
+    <tr><td align="center" class="wrap" style="padding:36px 16px">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;font-family:${FONT};color:${C.ink}">
+        <!-- Brand -->
+        <tr><td style="padding:0 4px 22px">
+          <a href="${siteUrl()}" target="_blank" style="text-decoration:none;color:${C.ink}">
+            <img src="${assetUrl()}/Logo.png" width="36" height="36" alt="" style="vertical-align:middle;border:0;border-radius:9px" />
+            <span style="vertical-align:middle;margin-left:10px;font-size:19px;font-weight:700;letter-spacing:-0.3px;color:${C.ink}">Euphoria</span>
+          </a>
+        </td></tr>
+        <!-- Card -->
+        <tr><td class="card" style="background:#ffffff;border:1px solid ${C.line};border-radius:20px;padding:40px 40px 36px">
+          <div style="height:4px;width:44px;border-radius:2px;background:${accent};margin:0 0 24px"></div>
+          <h1 class="h1" style="margin:0 0 14px;font-size:27px;line-height:34px;font-weight:700;letter-spacing:-0.5px;color:${C.ink}">${esc(title)}</h1>
+          ${body}
+        </td></tr>
+        <!-- Footer -->
+        <tr><td style="padding:24px 8px 0;text-align:center;font-size:12px;line-height:19px;color:${C.muted}">
+          <p style="margin:0 0 8px">
+            <a href="${siteUrl()}" target="_blank" style="color:${C.muted};text-decoration:none">euphoria.fonder.tech</a>
+            &nbsp;&middot;&nbsp;
+            <a href="${siteUrl()}/faq" target="_blank" style="color:${C.muted};text-decoration:none">FAQ</a>
+            &nbsp;&middot;&nbsp;
+            <a href="${siteUrl()}/contact" target="_blank" style="color:${C.muted};text-decoration:none">Contact</a>
+          </p>
+          <p style="margin:0">Research-based tests for personality, wellbeing, reasoning and emotional intelligence.<br />This is an automated email, so replies aren't read.</p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`;
 
-  const content = `
-    <div class="header">
-        <h1>📧 Verify Your Email</h1>
-        <p>Complete your account setup</p>
-    </div>
-    
-    <div class="content">
-        <div class="greeting">Welcome ${name}! 🎉</div>
-        
-        <div class="message">
-            Thank you for creating your Euphoria account! To complete your registration and ensure account security, please verify your email address.
-        </div>
-        
-        <div class="button-center">
-            <a href="${verificationUrl}" class="button">
-                ✅ Verify Email Address
-            </a>
-        </div>
-        
-        <div class="info-box">
-            <h3>🎯 Why verify your email?</h3>
-            <div class="features">
-                <div class="feature-item">
-                    <div class="feature-icon">🔐</div>
-                    <span>Secure your account and enable password recovery</span>
-                </div>
-                <div class="feature-item">
-                    <div class="feature-icon">📱</div>
-                    <span>Receive important account notifications</span>
-                </div>
-                <div class="feature-item">
-                    <div class="feature-icon">🎁</div>
-                    <span>Unlock premium features and insights</span>
-                </div>
-                <div class="feature-item">
-                    <div class="feature-icon">📊</div>
-                    <span>Get personalized MBTI reports via email</span>
-                </div>
-            </div>
-        </div>
-        
-        <div style="margin: 20px 0; font-size: 14px; color: #64748b; text-align: center;">
-            <p>Verification link expires in 24 hours</p>
-        </div>
-    </div>
-  `;
+const p = (html) => `<p style="margin:0 0 14px;font-size:16px;line-height:26px;color:${C.muted}">${html}</p>`;
 
-  return exports.getBaseTemplate(
-    "Verify Your Email - Euphoria",
-    content,
-    "#8b5cf6"
-  );
+/* ---------- emails ---------- */
+
+exports.verificationEmail = (name, token) => {
+  const url = `${appUrl()}/verify-email?token=${encodeURIComponent(token)}`;
+  return {
+    subject: "Confirm your email for Euphoria",
+    html: layout({
+      preheader: "One click to confirm your email and keep your results safe.",
+      title: "Confirm your email",
+      body:
+        p(`Hi ${firstName(name)}, welcome to Euphoria. Confirm this is your email so we can keep your results safe and help you get back in if you forget your password.`) +
+        button(url, "Confirm my email") +
+        linkFallback(url) +
+        note("This link works for 24 hours. If you didn't create a Euphoria account, you can ignore this email."),
+    }),
+    text: `Hi ${String(name || "there").split(" ")[0]},\n\nConfirm your email for Euphoria by opening this link (it works for 24 hours):\n${url}\n\nIf you didn't create a Euphoria account, you can ignore this email.\n\nEuphoria · ${siteUrl()}`,
+  };
+};
+
+exports.welcomeEmail = (name) => {
+  const url = `${appUrl()}/dashboard`;
+  return {
+    subject: "Welcome to Euphoria",
+    html: layout({
+      preheader: "Your account is ready. Pick a test and see what it says about you.",
+      title: "You're in. Welcome to Euphoria",
+      body:
+        p(`Hi ${firstName(name)}, your account is ready and signed in with Google. Every test you take is saved to your dashboard, explained in plain language.`) +
+        p(`Not sure where to start? Most people begin with the personality test:`) +
+        testRow() +
+        button(url, "Open my dashboard") +
+        note("Want to sign in with an email and password too? Use “Forgot password” on the sign-in page to set one."),
+    }),
+    text: `Hi ${String(name || "there").split(" ")[0]},\n\nYour Euphoria account is ready. Take a test:\n- Personality (MBTI): ${appUrl()}/test\n- Wellbeing (PERMA): ${appUrl()}/perma-test\n- Reasoning (IQ): ${appUrl()}/iq-test\n- Emotional intelligence (EQ): ${appUrl()}/eq-test\n\nYour dashboard: ${url}\n\nEuphoria · ${siteUrl()}`,
+  };
+};
+
+exports.passwordResetEmail = (name, token) => {
+  const url = `${appUrl()}/reset-password?token=${encodeURIComponent(token)}`;
+  return {
+    subject: "Reset your Euphoria password",
+    html: layout({
+      preheader: "Use this link within the hour to choose a new password.",
+      title: "Reset your password",
+      accent: C.marigold,
+      body:
+        p(`Hi ${firstName(name)}, we received a request to reset the password for your Euphoria account. Choose a new one with the button below.`) +
+        button(url, "Choose a new password") +
+        linkFallback(url) +
+        note("This link expires in 1 hour and can only be used once. If you didn't ask for a reset, ignore this email: your password stays the same.", "marigold"),
+    }),
+    text: `Hi ${String(name || "there").split(" ")[0]},\n\nReset your Euphoria password with this link (it expires in 1 hour):\n${url}\n\nIf you didn't ask for this, ignore this email and your password stays the same.\n\nEuphoria · ${siteUrl()}`,
+  };
+};
+
+exports.notificationEmail = (name, subject, message, buttonText, buttonUrl) => {
+  const safeButton = buttonText && buttonUrl && /^https?:\/\//.test(buttonUrl);
+  const paragraphs = String(message || "")
+    .split(/\n{2,}/)
+    .map((para) => p(esc(para).replace(/\n/g, "<br />")))
+    .join("");
+  return {
+    subject: `${subject} · Euphoria`,
+    html: layout({
+      preheader: String(message || "").slice(0, 110),
+      title: subject,
+      body: p(`Hi ${firstName(name)},`) + paragraphs + (safeButton ? button(buttonUrl, buttonText) : ""),
+    }),
+    text: `Hi ${String(name || "there").split(" ")[0]},\n\n${message}\n${safeButton ? `\n${buttonText}: ${buttonUrl}\n` : ""}\nEuphoria · ${siteUrl()}`,
+  };
 };
