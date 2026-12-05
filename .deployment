@@ -1,3 +1,0 @@
-[config]
-# The GitHub workflow already installs production dependencies, so Azure does not rebuild.
-SCM_DO_BUILD_DURING_DEPLOYMENT=false
