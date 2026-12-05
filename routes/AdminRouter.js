@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const AdminController = require("../controller/AdminController");
+const AdminOverview = require("../controller/AdminOverviewController");
 const { verifyAdmin } = require("../middleware/Auth");
 
 router.post("/login", AdminController.loginAdmin);
@@ -11,10 +12,13 @@ router.use(verifyAdmin);
 router.post("/signup", AdminController.signupAdmin);
 
 router.get("/profile", AdminController.getAdminProfile);
+router.put("/profile", AdminOverview.updateProfile);
+router.put("/password", AdminOverview.updatePassword);
+router.put("/avatar", AdminOverview.updateAvatar);
 
 router.get("/logs", AdminController.getAdminLogs);
-router.get("/activity-logs", AdminController.getAllActivityLogs);
+router.get("/activity-logs", AdminOverview.getActivity);
 
-router.get("/dashboard-stats", AdminController.getDashboardStats);
+router.get("/overview", AdminOverview.getOverview);
 
 module.exports = router;

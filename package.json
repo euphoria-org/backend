@@ -9,7 +9,8 @@
     "test": "echo \"Error: no test specified\" && exit 0",
     "seed": "node scripts/seed.js",
     "seed:replace": "node scripts/seed.js --replace",
-    "create-admin": "node scripts/create-admin.js"
+    "create-admin": "node scripts/create-admin.js",
+    "seed:demo": "node scripts/seed-demo.js"
   },
   "keywords": [],
   "author": "",

@@ -19,6 +19,11 @@ const AdminSchema = new mongoose.Schema({
     type: Date,
     default: null,
   },
+  // Small square picture stored as a data URL (resized in the browser to 256px).
+  avatar: {
+    type: String,
+    default: null,
+  },
   createdAt: {
     type: Date,
     default: Date.now,
