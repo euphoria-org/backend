@@ -16,12 +16,15 @@ const { verificationEmail, welcomeEmail, passwordResetEmail, notificationEmail }
   - If email isn't configured, sending is skipped with a warning instead of failing the request.
 */
 
-const isConfigured = () => Boolean(process.env.NODEMAIL_EMAIL && process.env.NODEMAIL_APP_PASSWORD);
+// SMTP login. NODEMAIL_USER is only needed when the login is not an email address
+// (Resend, for example, uses the username "resend"); otherwise NODEMAIL_EMAIL is used.
+const smtpUser = () => process.env.NODEMAIL_USER || process.env.NODEMAIL_EMAIL;
+const isConfigured = () => Boolean(smtpUser() && process.env.NODEMAIL_APP_PASSWORD);
 
 const senderAddress = () => {
   const custom = process.env.NODEMAIL_FROM;
   if (custom && String(process.env.NODEMAIL_FROM_VERIFIED).toLowerCase() === "true") return custom;
-  return { name: process.env.NODEMAIL_FROM_NAME || "Euphoria", address: process.env.NODEMAIL_EMAIL };
+  return { name: process.env.NODEMAIL_FROM_NAME || "Euphoria", address: process.env.NODEMAIL_EMAIL || smtpUser() };
 };
 const senderDomain = () => {
   const from = senderAddress();
@@ -38,14 +41,14 @@ const getTransporter = () => {
     port,
     secure: port === 465, // 465 = TLS from the start; 587 = STARTTLS (required below)
     requireTLS: port !== 465,
-    auth: { user: process.env.NODEMAIL_EMAIL, pass: process.env.NODEMAIL_APP_PASSWORD },
+    auth: { user: smtpUser(), pass: process.env.NODEMAIL_APP_PASSWORD },
   });
   return transporter;
 };
 
 const send = async (to, { subject, html, text }, { category = "account" } = {}) => {
   if (!isConfigured()) {
-    console.warn(`[email] Skipped "${subject}": NODEMAIL_EMAIL / NODEMAIL_APP_PASSWORD are not set.`);
+    console.warn(`[email] Skipped "${subject}": NODEMAIL_EMAIL (or NODEMAIL_USER) / NODEMAIL_APP_PASSWORD are not set.`);
     return { success: false, skipped: true };
   }
   const result = await getTransporter().sendMail({
