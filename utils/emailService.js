@@ -18,16 +18,34 @@ const { verificationEmail, welcomeEmail, passwordResetEmail, notificationEmail }
 
 const SEND_TIMEOUT_MS = 12000;
 
-const smtpUser = () => process.env.NODEMAIL_USER || process.env.NODEMAIL_EMAIL;
-const resendKey = () =>
-  process.env.RESEND_API_KEY || (/resend\.com$/i.test(process.env.NODEMAIL_HOST || "") ? process.env.NODEMAIL_APP_PASSWORD : null);
-const isConfigured = () => Boolean(resendKey() || (smtpUser() && process.env.NODEMAIL_APP_PASSWORD));
+// Reads a setting, ignoring stray whitespace and surrounding quotes (e.g. a value pasted as
+// "smtp.resend.com" with the quote marks into a hosting dashboard).
+const env = (name) => {
+  const v = process.env[name];
+  if (v == null) return "";
+  return String(v).trim().replace(/^(['"])(.*)\1$/, "$2").trim();
+};
+
+const smtpUser = () => env("NODEMAIL_USER") || env("NODEMAIL_EMAIL");
+const usingResend = () => Boolean(env("RESEND_API_KEY")) || /resend\.com$/i.test(env("NODEMAIL_HOST"));
+const resendKey = () => (usingResend() ? env("RESEND_API_KEY") || env("NODEMAIL_APP_PASSWORD") : null);
+const isConfigured = () => Boolean(resendKey() || (smtpUser() && env("NODEMAIL_APP_PASSWORD")));
 
 const senderString = () => {
-  const custom = process.env.NODEMAIL_FROM;
-  if (custom && String(process.env.NODEMAIL_FROM_VERIFIED).toLowerCase() === "true") return custom;
-  const name = process.env.NODEMAIL_FROM_NAME || "Euphoria";
-  return `${name} <${process.env.NODEMAIL_EMAIL || smtpUser()}>`;
+  const custom = env("NODEMAIL_FROM");
+  // Resend can only send from a domain verified in Resend, so with Resend the custom address is
+  // always used. With Gmail/other SMTP it is used only once marked verified, or it looks spoofed.
+  if (custom && (usingResend() || env("NODEMAIL_FROM_VERIFIED").toLowerCase() === "true")) return custom;
+  const name = env("NODEMAIL_FROM_NAME") || "Euphoria";
+  return `${name} <${env("NODEMAIL_EMAIL") || smtpUser()}>`;
+};
+
+// One line at startup saying how email is set up (never prints keys or passwords).
+const describeSetup = () => {
+  if (!isConfigured()) return "[email] Not configured: emails will be skipped.";
+  const via = usingResend() ? "Resend (HTTPS API)" : `SMTP ${env("NODEMAIL_HOST") || "smtp.gmail.com"}:${env("NODEMAIL_PORT") || 587}`;
+  const warn = usingResend() && !env("NODEMAIL_FROM") ? " WARNING: set NODEMAIL_FROM to an address on your Resend-verified domain." : "";
+  return `[email] Sending via ${via} as ${senderString()}.${warn}`;
 };
 const senderDomain = () => {
   const s = senderString();
@@ -114,6 +132,7 @@ const sendInBackground = (promise, label) => {
 };
 
 exports.isEmailConfigured = isConfigured;
+exports.describeEmailSetup = describeSetup;
 exports.sendInBackground = sendInBackground;
 
 exports.sendVerificationEmail = (email, name, token) => send(email, verificationEmail(name, token), { category: "verify" });

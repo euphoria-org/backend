@@ -70,8 +70,8 @@ exports.verificationEmail = (name, token) => {
       preheader: "Confirm your email address for Euphoria.",
       title: "Confirm your email",
       body:
-        para(`Hi ${esc(first(name))}, please confirm this is your email address so we can keep your results safe.`) +
-        button(url, "Confirm email") +
+        para(`Hi ${esc(first(name))}, thanks for signing up. Confirm this is your email so we can keep your results safe and help you back in if you forget your password.`) +
+        button(url, "Confirm my email") +
         para(`This link works for 24 hours. If you didn't sign up for Euphoria, you can ignore this email.`, true) +
         para(`Or paste this link into your browser:<br /><a href="${esc(url)}" style="color:${MUTED};word-break:break-all">${esc(url)}</a>`, true),
     }),
@@ -79,19 +79,47 @@ exports.verificationEmail = (name, token) => {
   };
 };
 
+// The four tests: what each tells you and how long it takes.
+const TESTS = [
+  { name: "MBTI personality", path: "/test", what: "Your four-letter type and how strongly you lean each way.", time: "About 8 min", color: "#1E6F6A" },
+  { name: "PERMA wellbeing", path: "/perma-test", what: "Five pillars of wellbeing, each scored 0–10, and where to focus.", time: "About 5 min", color: "#E9A23B" },
+  { name: "IQ reasoning", path: "/iq-test", what: "An estimated IQ from 30 logic, pattern, number and spatial problems.", time: "Up to 60 min", color: "#3D5A98" },
+  { name: "EQ emotional intelligence", path: "/eq-test", what: "Self-awareness, self-management, social awareness and relationships.", time: "About 5 min", color: "#C9667A" },
+];
+
+const testList = () => `
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 24px;border-top:1px solid ${LINE}">
+    ${TESTS.map(
+      (t) => `<tr><td style="padding:14px 0;border-bottom:1px solid ${LINE}">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+          <td width="18" valign="top" style="padding-top:6px"><span style="display:block;width:8px;height:8px;border-radius:4px;background:${t.color}"></span></td>
+          <td valign="top">
+            <a href="${appUrl()}${t.path}" target="_blank" style="font-size:15px;font-weight:600;line-height:22px;color:${INK};text-decoration:none">${t.name}</a>
+            <div style="font-size:13px;line-height:20px;color:${MUTED}">${t.what}</div>
+          </td>
+          <td valign="top" align="right" style="font-size:12px;line-height:22px;color:${MUTED};white-space:nowrap;padding-left:12px">${t.time}</td>
+        </tr></table>
+      </td></tr>`
+    ).join("")}
+  </table>`;
+const testListText = () => TESTS.map((t) => `- ${t.name} (${t.time.toLowerCase()}): ${t.what} ${appUrl()}${t.path}`).join("\n");
+
 exports.welcomeEmail = (name) => {
-  const url = `${appUrl()}/dashboard`;
+  const url = `${appUrl()}/test`;
   return {
-    subject: "Welcome to Euphoria",
+    subject: "Welcome to Euphoria — here's where to start",
     html: layout({
-      preheader: "Your account is ready.",
-      title: "Welcome to Euphoria",
+      preheader: "Four free tests, explained in plain language. Most people start with MBTI.",
+      title: `Welcome, ${esc(first(name))}`,
       body:
-        para(`Hi ${esc(first(name))}, your account is ready. Take any of the four tests — personality, wellbeing, reasoning or emotional intelligence — and your results are saved to your dashboard.`) +
-        button(url, "Go to your dashboard") +
+        para(`Your account is ready. Euphoria has four free tests, and every result is saved to your dashboard with a plain-language explanation of what it means.`) +
+        testList() +
+        para(`Not sure where to begin? Most people start with the personality test. It needs no preparation.`) +
+        button(url, "Take the MBTI test") +
+        para(`After a test, open <strong>Aura</strong> (bottom-right of any page) to ask what your results mean for work, study or relationships.`, true) +
         para(`You signed up with Google. To also sign in with a password, use "Forgot password" on the sign-in page.`, true),
     }),
-    text: `Hi ${first(name)},\n\nYour Euphoria account is ready. Take any of the four tests and your results are saved to your dashboard:\n${url}\n\nYou signed up with Google. To also sign in with a password, use "Forgot password" on the sign-in page.${footerText()}`,
+    text: `Hi ${first(name)},\n\nYour Euphoria account is ready. There are four free tests, and every result is saved to your dashboard with a plain-language explanation:\n\n${testListText()}\n\nMost people start with the personality test: ${url}\n\nAfter a test, ask Aura (bottom-right of any page) what your results mean.\n\nYou signed up with Google. To also sign in with a password, use "Forgot password" on the sign-in page.${footerText()}`,
   };
 };
 

@@ -113,7 +113,10 @@ app.use(errorHandler);
 /* ------------------------------- Start ------------------------------- */
 const port = process.env.PORT || 8080;
 connectDB().then(() => {
-  app.listen(port, () => console.log(`Euphoria API listening on port ${port}`));
+  app.listen(port, () => {
+    console.log(`Euphoria API listening on port ${port}`);
+    console.log(require("./utils/emailService").describeEmailSetup());
+  });
 });
 
 module.exports = app;
