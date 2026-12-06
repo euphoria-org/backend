@@ -1,7 +1,7 @@
 const passport = require("passport");
 const GoogleStrategy = require("passport-google-oauth20").Strategy;
 const UserModel = require("../models/UserModel");
-const { sendAccountConfirmationEmail } = require("../utils/emailService");
+const { sendAccountConfirmationEmail, sendInBackground } = require("../utils/emailService");
 const crypto = require("crypto");
 
 // The app uses JWTs, not sessions, so users are never serialized into a session.
@@ -90,11 +90,9 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
           await user.save();
           // Welcome email without credentials. Google users can set a password later via
           // "Forgot password" if they want to sign in with email too.
-          try {
-            await sendAccountConfirmationEmail(user.email, user.name);
-          } catch (emailError) {
-            console.error("Failed to send welcome email:", emailError.message);
-          }
+          // Sent in the background: sign-in must never wait for email (a slow or blocked mail
+          // server used to leave Google's "Continue" button spinning).
+          sendInBackground(sendAccountConfirmationEmail(user.email, user.name), "Welcome email");
 
           return done(null, user);
         } catch (error) {

@@ -4,8 +4,13 @@ const PERMAResult = require("../models/PERMAResult");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
-const { sendPasswordResetEmail } = require("../utils/emailService");
+const { sendPasswordResetEmail, sendInBackground } = require("../utils/emailService");
 const { hashToken, issueVerification, canResend } = require("../utils/emailVerification");
+
+// Emails are stored as typed, so look them up ignoring case ("Ananya@…" and "ananya@…" match).
+const byEmail = (email) => ({
+  email: new RegExp(`^${String(email).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i"),
+});
 
 // Same rule as the frontend: at least 8 characters with a letter and a number.
 const passwordProblem = (pw) =>
@@ -101,7 +106,7 @@ exports.login = async (req, res) => {
         message: "Email and password are required",
       });
     }
-    const user = await UserModel.findOne({ email });
+    const user = await UserModel.findOne(byEmail(email));
     if (!user) {
       return res.status(401).json({
         success: false,
@@ -307,7 +312,7 @@ exports.updatePassword = async (req, res) => {
 
 exports.forgotPassword = async (req, res) => {
   try {
-    const { email } = req.body;
+    const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
 
     if (!email) {
       return res.status(400).json({
@@ -316,7 +321,7 @@ exports.forgotPassword = async (req, res) => {
       });
     }
 
-    const user = await UserModel.findOne({ email });
+    const user = await UserModel.findOne(byEmail(email));
     if (!user) {
       return res.status(200).json({
         success: true,
@@ -333,11 +338,8 @@ exports.forgotPassword = async (req, res) => {
     user.passwordResetExpires = resetTokenExpiry;
     await user.save();
 
-    try {
-      await sendPasswordResetEmail(user.email, user.name, resetToken);
-    } catch (emailError) {
-      console.error("Failed to send reset email:", emailError.message);
-    }
+    // Sent in the background so the page answers straight away even if the mail server is slow.
+    sendInBackground(sendPasswordResetEmail(user.email, user.name, resetToken), "Password reset email");
     // Same response whether or not the account exists or the email sent, so this
     // endpoint can't be used to discover which emails are registered.
     res.status(200).json({

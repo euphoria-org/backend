@@ -2,36 +2,63 @@ const nodemailer = require("nodemailer");
 const { verificationEmail, welcomeEmail, passwordResetEmail, notificationEmail } = require("./emailTemplates");
 
 /*
-  Sends Euphoria's emails over SMTP (Gmail with an app password by default).
+  Sends Euphoria's emails.
 
-  Deliverability (why mail lands in spam, and what this file does about it):
-  - The From address must belong to the account that actually sends, or SPF/DKIM/DMARC fail and
-    Gmail/Outlook treat the mail as spoofed. So by default we send as
-      "Euphoria" <NODEMAIL_EMAIL>
-    and only use a custom NODEMAIL_FROM (e.g. noreply@euphoria.fonder.tech) when
-    NODEMAIL_FROM_VERIFIED=true — set that only after the address is verified with the provider
-    (Gmail "Send mail as", or a provider like Resend/Brevo/SES) and the domain has SPF + DKIM.
-  - Message-IDs use the sending domain, every email has a plain-text part, and there are no
-    "urgent" priority headers (a common spam signal).
-  - If email isn't configured, sending is skipped with a warning instead of failing the request.
+  Two ways to send, picked automatically:
+  - Resend's HTTPS API (port 443) when the provider is Resend (NODEMAIL_HOST=smtp.resend.com or
+    RESEND_API_KEY is set). Hosts such as Railway's trial/Hobby plans block outgoing SMTP ports
+    (465/587), so a plain SMTP connection there hangs forever; HTTPS is never blocked.
+  - SMTP via nodemailer for anything else (e.g. Gmail with an app password).
+  Every send has a hard time limit, so an email problem can never hang a request.
+
+  Sender: "Euphoria" <NODEMAIL_EMAIL> by default. A custom NODEMAIL_FROM (e.g.
+  noreply@euphoria.fonder.tech) is used only when NODEMAIL_FROM_VERIFIED=true, i.e. after the
+  domain is verified with the provider (SPF + DKIM), otherwise it would look spoofed and land in spam.
 */
 
-// SMTP login. NODEMAIL_USER is only needed when the login is not an email address
-// (Resend, for example, uses the username "resend"); otherwise NODEMAIL_EMAIL is used.
-const smtpUser = () => process.env.NODEMAIL_USER || process.env.NODEMAIL_EMAIL;
-const isConfigured = () => Boolean(smtpUser() && process.env.NODEMAIL_APP_PASSWORD);
+const SEND_TIMEOUT_MS = 12000;
 
-const senderAddress = () => {
+const smtpUser = () => process.env.NODEMAIL_USER || process.env.NODEMAIL_EMAIL;
+const resendKey = () =>
+  process.env.RESEND_API_KEY || (/resend\.com$/i.test(process.env.NODEMAIL_HOST || "") ? process.env.NODEMAIL_APP_PASSWORD : null);
+const isConfigured = () => Boolean(resendKey() || (smtpUser() && process.env.NODEMAIL_APP_PASSWORD));
+
+const senderString = () => {
   const custom = process.env.NODEMAIL_FROM;
   if (custom && String(process.env.NODEMAIL_FROM_VERIFIED).toLowerCase() === "true") return custom;
-  return { name: process.env.NODEMAIL_FROM_NAME || "Euphoria", address: process.env.NODEMAIL_EMAIL || smtpUser() };
+  const name = process.env.NODEMAIL_FROM_NAME || "Euphoria";
+  return `${name} <${process.env.NODEMAIL_EMAIL || smtpUser()}>`;
 };
 const senderDomain = () => {
-  const from = senderAddress();
-  const addr = typeof from === "string" ? (from.match(/<([^>]+)>/) || [, from])[1] : from.address;
-  return String(addr).split("@")[1] || "localhost";
+  const s = senderString();
+  return ((s.match(/<([^>]+)>/) || [, s])[1].split("@")[1] || "localhost").trim();
 };
 
+const withTimeout = (promise, ms, what) =>
+  Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(`${what} timed out after ${ms / 1000}s`)), ms))]);
+
+// ---- Resend HTTPS API
+const sendViaResend = async (message) => {
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${resendKey()}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      from: message.from,
+      to: [message.to],
+      subject: message.subject,
+      html: message.html,
+      text: message.text,
+      ...(message.replyTo ? { reply_to: message.replyTo } : {}),
+      headers: message.headers,
+    }),
+    signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`Resend ${res.status}: ${body.message || body.name || "request failed"}`);
+  return { messageId: body.id, accepted: [message.to] };
+};
+
+// ---- SMTP
 let transporter = null;
 const getTransporter = () => {
   if (transporter) return transporter;
@@ -42,29 +69,52 @@ const getTransporter = () => {
     secure: port === 465, // 465 = TLS from the start; 587 = STARTTLS (required below)
     requireTLS: port !== 465,
     auth: { user: smtpUser(), pass: process.env.NODEMAIL_APP_PASSWORD },
+    connectionTimeout: 8000,
+    greetingTimeout: 8000,
+    socketTimeout: 12000,
   });
   return transporter;
+};
+const sendViaSmtp = async (message) => {
+  const result = await getTransporter().sendMail({
+    ...message,
+    messageId: `<${Date.now()}.${Math.random().toString(36).slice(2)}@${senderDomain()}>`,
+  });
+  return { messageId: result.messageId, accepted: result.accepted };
 };
 
 const send = async (to, { subject, html, text }, { category = "account" } = {}) => {
   if (!isConfigured()) {
-    console.warn(`[email] Skipped "${subject}": NODEMAIL_EMAIL (or NODEMAIL_USER) / NODEMAIL_APP_PASSWORD are not set.`);
+    console.warn(`[email] Skipped "${subject}": email is not configured.`);
     return { success: false, skipped: true };
   }
-  const result = await getTransporter().sendMail({
-    from: senderAddress(),
+  const message = {
+    from: senderString(),
     to,
     subject,
     html,
     text,
     ...(process.env.NODEMAIL_REPLY_TO ? { replyTo: process.env.NODEMAIL_REPLY_TO } : {}),
-    messageId: `<${Date.now()}.${Math.random().toString(36).slice(2)}@${senderDomain()}>`,
     headers: { "X-Entity-Ref-ID": `${category}-${Date.now()}` }, // stops Gmail threading unrelated emails together
-  });
-  return { success: true, messageId: result.messageId, accepted: result.accepted };
+  };
+  const via = resendKey() ? "resend" : "smtp";
+  try {
+    const result = await withTimeout(via === "resend" ? sendViaResend(message) : sendViaSmtp(message), SEND_TIMEOUT_MS + 1000, `Email (${via})`);
+    console.log(`[email] Sent "${subject}" via ${via}`);
+    return { success: true, via, ...result };
+  } catch (error) {
+    console.error(`[email] Failed to send "${subject}" via ${via}: ${error.message}`);
+    throw error;
+  }
+};
+
+// Starts sending without making the caller wait; failures are logged, never thrown.
+const sendInBackground = (promise, label) => {
+  Promise.resolve(promise).catch((e) => console.error(`[email] ${label}: ${e.message}`));
 };
 
 exports.isEmailConfigured = isConfigured;
+exports.sendInBackground = sendInBackground;
 
 exports.sendVerificationEmail = (email, name, token) => send(email, verificationEmail(name, token), { category: "verify" });
 
