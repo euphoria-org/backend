@@ -69,7 +69,7 @@ app.post(
   ],
   limits.auth
 );
-app.post("/api/chatbot/message", limits.chat);
+app.post(["/api/chatbot/message", "/api/chatbot/stream"], limits.chat);
 app.post(["/api/:test/submit-test-guest", "/api/:test/claim-result"], limits.submissions);
 
 /* ------------------------------- Routes ------------------------------- */

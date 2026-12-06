@@ -16,6 +16,8 @@ const chatAuth = (req, res, next) => {
 
 // Chat endpoints
 router.post("/message", chatAuth, ChatBotController.sendMessage);
+router.post("/stream", chatAuth, ChatBotController.streamMessage);
+router.get("/suggestions", chatAuth, ChatBotController.getSuggestions);
 
 // Conversation management (works for both authenticated and guest users)
 router.get("/conversations", chatAuth, ChatBotController.getConversations);

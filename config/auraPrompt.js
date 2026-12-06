@@ -37,7 +37,7 @@ Help people understand their results and the ideas behind these tests, and turn 
 `.trim();
 
 const AURA_GREETING =
-  "Hi, I'm Aura. Ask me anything about your MBTI type, PERMA wellbeing or IQ results, or about how you've been feeling lately.";
+  "Hi, I'm Aura. Ask me about your personality, wellbeing, reasoning or EQ results, or about how you've been feeling lately.";
 
 const AURA_FALLBACK =
   "I can't reply right now because of a technical problem on our side. Please try again in a minute. In the meantime, you can read about each test on the About pages or check your saved results on your dashboard.";
